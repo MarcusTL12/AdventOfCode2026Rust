@@ -1,3 +1,5 @@
+use std::cmp::Reverse;
+
 use priority_queue::PriorityQueue;
 
 use crate::{
@@ -26,5 +28,19 @@ fn part1(input: String) -> TaskResult {
 }
 
 fn part2(input: String) -> TaskResult {
-    todo!("{input}")
+    let mut q = PriorityQueue::new();
+
+    for x in input.lines().map(|l| l.parse::<u16>().unwrap()) {
+        if !q.change_priority_by(&x, |Reverse(n)| *n += 1) {
+            q.push(x, Reverse(1u32));
+        }
+    }
+
+    let mut ans = 1;
+
+    for _ in 0..3 {
+        ans *= q.pop().unwrap().0 as u64;
+    }
+
+    Unsigned(ans)
 }
