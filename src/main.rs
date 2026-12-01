@@ -31,14 +31,16 @@ mod day1;
 // mod day9;
 
 enum TaskResult {
-    Number(i64),
+    Signed(i64),
+    Unsigned(u64),
     Generic(Box<dyn Display>),
 }
 
 impl Display for TaskResult {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Number(n) => n.fmt(f),
+            Self::Signed(n) => n.fmt(f),
+            Self::Unsigned(n) => n.fmt(f),
             Self::Generic(s) => s.fmt(f),
         }
     }
@@ -56,7 +58,7 @@ where
 {
     fn from(value: T) -> Self {
         if let Ok(n) = value.clone().try_into() {
-            Self::Number(n)
+            Self::Signed(n)
         } else {
             Self::generic(value)
         }
@@ -96,7 +98,7 @@ const DAYS: &[Day] = &[
 fn load_input(day: usize, example: usize) -> String {
     let path = home_dir()
         .unwrap()
-        .join("aoc-input/2025")
+        .join("aoc-input/2026")
         .join(format!("day{day}"))
         .join(if example == 0 {
             "input".to_string()

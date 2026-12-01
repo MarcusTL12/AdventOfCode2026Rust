@@ -1,12 +1,13 @@
 [package]
-name = "aoc-2025"
+name = "aoc-2026"
 version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-arrayvec = "0.7"
+# arrayvec = "0.7"
 # bitvec = "1"
 home = "0.5"
 ndarray = "0.17"
-rayon = "1"
+# rayon = "1"
 # z3 = "0.19"
+priority-queue = "2"

@@ -1,9 +1,28 @@
-use crate::{Day, TaskResult};
+use priority_queue::PriorityQueue;
+
+use crate::{
+    Day,
+    TaskResult::{self, Unsigned},
+};
 
 pub const PARTS: Day = [part1, part2];
 
 fn part1(input: String) -> TaskResult {
-    todo!("{input}")
+    let mut q = PriorityQueue::new();
+
+    for x in input.lines().map(|l| l.parse::<u16>().unwrap()) {
+        if !q.change_priority_by(&x, |n| *n += 1) {
+            q.push(x, 1u32);
+        }
+    }
+
+    let mut ans = 1;
+
+    for _ in 0..3 {
+        ans *= q.pop().unwrap().0 as u64;
+    }
+
+    Unsigned(ans)
 }
 
 fn part2(input: String) -> TaskResult {
