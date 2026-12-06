@@ -196,7 +196,7 @@ fn find_spanning_edge(
 
 fn untangle_grid(
     graph: &BTreeMap<usize, ArrayVec<usize, 4>>,
-) -> BTreeMap<usize, [usize; 2]> {
+) -> BTreeMap<usize, [i64; 2]> {
     let corner = graph
         .iter()
         .find_map(|(&i, v)| (v.len() == 2).then_some(i))
@@ -207,7 +207,7 @@ fn untangle_grid(
     let mut grid = BTreeMap::new();
 
     for (i, &cell) in prev_edge.iter().enumerate() {
-        grid.insert(cell, [i, 0]);
+        grid.insert(cell, [i as i64, 0]);
     }
 
     let mut next_edge = Vec::with_capacity(prev_edge.len());
@@ -220,7 +220,7 @@ fn untangle_grid(
                 return grid;
             };
             next_edge.push(new_cell);
-            grid.insert(new_cell, [i, j]);
+            grid.insert(new_cell, [i as i64, j]);
         }
 
         mem::swap(&mut prev_edge, &mut next_edge);
@@ -230,12 +230,72 @@ fn untangle_grid(
     unreachable!()
 }
 
+// b_i = sum_j A_ij v_j
+fn gemv2x2(a: [[i64; 2]; 2], v: [i64; 2]) -> [i64; 2] {
+    let mut b = [0; 2];
+
+    for i in 0..2 {
+        for j in 0..2 {
+            b[i] += a[i][j] * v[j];
+        }
+    }
+
+    b
+}
+
 fn part2(input: String) -> TaskResult {
     let graph = parse_input(input);
 
     let grid = untangle_grid(&graph);
 
-    println!("{grid:?}");
+    // r1 = [47,30]
+    // r2 = [29,59]
+    // r3 = [56,35]
+    //
+    // u = r2 - r1 = [-18, 29]
+    // v = r3 - r1 = [9, 5]
+    //
+    // r = c1 u + c2 v + r1 = U C + r1
+    //
+    // U = [u v]
+    // C = [c1, c2]
+    //
+    // a = g[2] - g[1]
+    // b = g[3] - g[1]
+    //
+    // R = c1 a + c2 b + g[1] = A C + g[1]
+    //
+    // A = [a b]
+    //
+    // Goal: R |-> r
+    // Path: R -> C -> R
+    //
+    // R = A C + g[1] -> A C = R - g[1] -> C = A^-1 (R - g[1])
+    // r = U C + r1 = U A^-1 (R - g[1]) + r1
+    //
+    // A^-1 = [[b[2] -b[1]]
+    //         [-a[1] a[2]]] / (a[1] b[2] - a[2] b[1])
 
-    todo!()
+    let g1 = grid[&1];
+    let g2 = grid[&2];
+    let g3 = grid[&3];
+
+    let a = [g2[0] - g1[0], g2[1] - g1[1]];
+    let b = [g3[0] - g1[0], g3[1] - g1[1]];
+
+    let a_inv_x_det = [[b[1], -b[0]], [-a[1], a[0]]];
+    let a_det = a[0] * b[1] - a[1] * b[0];
+
+    let u = [[-18, 9], [29, 5]];
+
+    let r = grid[&2026];
+    let tmp = [r[0] - g1[0], r[1] - g1[1]];
+    let tmp = gemv2x2(a_inv_x_det, tmp);
+    let tmp = gemv2x2(u, tmp);
+    let tmp = [tmp[0] / a_det, tmp[1] / a_det];
+    let r = [tmp[0] + 47, tmp[1] + 30];
+
+    let ans = format!("{},{}", r[0], r[1]);
+
+    TaskResult::generic(ans)
 }
