@@ -1,4 +1,7 @@
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::{
+    collections::{BTreeMap, BTreeSet, VecDeque},
+    mem,
+};
 
 use arrayvec::ArrayVec;
 
@@ -27,15 +30,6 @@ fn parse_input(input: String) -> BTreeMap<usize, ArrayVec<usize, 4>> {
     }
 
     graph
-}
-
-fn find_corners(graph: &BTreeMap<usize, ArrayVec<usize, 4>>) -> [usize; 4] {
-    graph
-        .iter()
-        .filter_map(|(&i, v)| (v.len() == 2).then_some(i))
-        .collect::<ArrayVec<usize, 4>>()
-        .into_inner()
-        .unwrap()
 }
 
 fn find_edge_centers(
@@ -89,7 +83,7 @@ fn find_edge_centers(
 
     let mut edges = [const { BTreeSet::new() }; 2];
     let mut cur_cells = [graph[&corner3][0], graph[&corner3][1]];
-    for j in 0..1 {
+    for j in 0..2 {
         edges[j].insert(corner3);
         edges[j].insert(cur_cells[j]);
     }
@@ -101,7 +95,7 @@ fn find_edge_centers(
             edge_center2 = Some(cur_cells);
         }
 
-        for j in 0..1 {
+        for j in 0..2 {
             cur_cells[j] = graph[&cur_cells[j]]
                 .iter()
                 .cloned()
@@ -150,7 +144,12 @@ fn bfs(
 fn part1(input: String) -> TaskResult {
     let graph = parse_input(input);
 
-    let corners = find_corners(&graph);
+    let corners = graph
+        .iter()
+        .filter_map(|(&i, v)| (v.len() == 2).then_some(i))
+        .collect::<ArrayVec<usize, 4>>()
+        .into_inner()
+        .unwrap();
 
     let edge_centers = find_edge_centers(&graph, corners);
 
@@ -168,6 +167,75 @@ fn part1(input: String) -> TaskResult {
     Unsigned(cur_cell as u64)
 }
 
+fn find_spanning_edge(
+    graph: &BTreeMap<usize, ArrayVec<usize, 4>>,
+    corner: usize,
+) -> Vec<usize> {
+    let edge_len = graph.len().isqrt();
+
+    let mut edge = Vec::new();
+    edge.reserve_exact(edge_len);
+    edge.push(corner);
+
+    let mut cur_cell = graph[&corner][0];
+
+    edge.push(cur_cell);
+
+    for _ in 1..edge_len - 1 {
+        cur_cell = graph[&cur_cell]
+            .iter()
+            .cloned()
+            .find(|c| graph[c].len() <= 3 && !edge.contains(c))
+            .unwrap();
+
+        edge.push(cur_cell);
+    }
+
+    edge
+}
+
+fn untangle_grid(
+    graph: &BTreeMap<usize, ArrayVec<usize, 4>>,
+) -> BTreeMap<usize, [usize; 2]> {
+    let corner = graph
+        .iter()
+        .find_map(|(&i, v)| (v.len() == 2).then_some(i))
+        .unwrap();
+
+    let mut prev_edge = find_spanning_edge(graph, corner);
+
+    let mut grid = BTreeMap::new();
+
+    for (i, &cell) in prev_edge.iter().enumerate() {
+        grid.insert(cell, [i, 0]);
+    }
+
+    let mut next_edge = Vec::with_capacity(prev_edge.len());
+
+    for j in 1.. {
+        for (i, below) in prev_edge.iter().enumerate() {
+            let Some(new_cell) =
+                graph[below].iter().find(|c| !grid.contains_key(c)).cloned()
+            else {
+                return grid;
+            };
+            next_edge.push(new_cell);
+            grid.insert(new_cell, [i, j]);
+        }
+
+        mem::swap(&mut prev_edge, &mut next_edge);
+        next_edge.clear();
+    }
+
+    unreachable!()
+}
+
 fn part2(input: String) -> TaskResult {
-    todo!("{input}")
+    let graph = parse_input(input);
+
+    let grid = untangle_grid(&graph);
+
+    println!("{grid:?}");
+
+    todo!()
 }
