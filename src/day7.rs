@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use z3::{Solver, ast::Int};
+use z3::{SatResult::Sat, Solver, ast::Real};
 
 use crate::{
     Day, TaskResult,
@@ -98,7 +98,7 @@ fn part1(input: String) -> TaskResult {
 }
 
 fn part2(input: String) -> TaskResult {
-    let map: BTreeMap<_, _> = input.lines().map(Position::parse).collect();
+    let map: Vec<(_, _)> = input.lines().map(Position::parse).collect();
 
     let mut variables = BTreeMap::new();
 
@@ -108,63 +108,63 @@ fn part2(input: String) -> TaskResult {
         let (name_x, name_y) = variables
             .entry(name)
             .or_insert((
-                Int::fresh_const(&format!("{}_x", name)),
-                Int::fresh_const(&format!("{}_y", name)),
+                Real::fresh_const(&format!("{}_x", name)),
+                Real::fresh_const(&format!("{}_y", name)),
             ))
             .clone();
 
         match expr {
             Position::Coordinate([x, y]) => {
-                solver.assert(name_x.eq(x));
-                solver.assert(name_y.eq(y));
+                solver.assert(name_x.eq(Real::from_rational(x as i64, 1)));
+                solver.assert(name_y.eq(Real::from_rational(y as i64, 1)));
             }
             Position::Relative(other_name, [dx, dy]) => {
                 let (other_x, other_y) = variables
                     .entry(other_name)
                     .or_insert((
-                        Int::fresh_const(&format!("{}_x", other_name)),
-                        Int::fresh_const(&format!("{}_y", other_name)),
+                        Real::fresh_const(&format!("{}_x", other_name)),
+                        Real::fresh_const(&format!("{}_y", other_name)),
                     ))
                     .clone();
 
-                solver.assert(name_x.eq(other_x + dx));
-                solver.assert(name_y.eq(other_y + dy));
+                solver.assert(name_x.eq(other_x + Real::from_rational(dx, 1)));
+                solver.assert(name_y.eq(other_y + Real::from_rational(dy, 1)));
             }
             Position::Between([a, b]) => {
                 let (a_x, a_y) = variables
                     .entry(a)
                     .or_insert((
-                        Int::fresh_const(&format!("{}_x", a)),
-                        Int::fresh_const(&format!("{}_y", a)),
+                        Real::fresh_const(&format!("{}_x", a)),
+                        Real::fresh_const(&format!("{}_y", a)),
                     ))
                     .clone();
 
                 let (b_x, b_y) = variables
                     .entry(b)
                     .or_insert((
-                        Int::fresh_const(&format!("{}_x", b)),
-                        Int::fresh_const(&format!("{}_y", b)),
+                        Real::fresh_const(&format!("{}_x", b)),
+                        Real::fresh_const(&format!("{}_y", b)),
                     ))
                     .clone();
 
-                let x_times_2 = &a_x * 2 + (b_x - &a_x);
-                let y_times_2 = &a_y * 2 + (b_y - &a_y);
+                let x_times_2 = &a_x * Real::from_rational(2, 1) + (b_x - &a_x);
+                let y_times_2 = &a_y * Real::from_rational(2, 1) + (b_y - &a_y);
 
-                solver.assert((name_x * 2).eq(x_times_2));
-                solver.assert((name_y * 2).eq(y_times_2));
+                solver
+                    .assert((name_x * Real::from_rational(2, 1)).eq(x_times_2));
+                solver
+                    .assert((name_y * Real::from_rational(2, 1)).eq(y_times_2));
             }
         }
     }
 
-    println!("{solver}");
+    let (xx, xy) = variables["X"].clone();
 
-    let (xx, xy) = variables["SHOVEL"].clone();
-
-    dbg!(solver.check());
+    assert_eq!(solver.check(), Sat);
     let model = solver.get_model().unwrap();
 
-    let x = model.eval(&xx, true).unwrap().as_u64().unwrap();
-    let y = model.eval(&xy, true).unwrap().as_u64().unwrap();
+    let x = model.eval(&xx, true).unwrap().approx_f64();
+    let y = model.eval(&xy, true).unwrap().approx_f64();
 
-    TaskResult::generic(format!("{x},{y}"))
+    TaskResult::generic(format!("{x:.0},{y:.0}"))
 }
