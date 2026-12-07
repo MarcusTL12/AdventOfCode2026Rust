@@ -26,7 +26,7 @@ mod day3;
 mod day4;
 mod day5;
 mod day6;
-// mod day7;
+mod day7;
 // mod day8;
 // mod day9;
 
@@ -74,7 +74,7 @@ const DAYS: &[Day] = &[
     day4::PARTS,
     day5::PARTS,
     day6::PARTS,
-    // day7::PARTS,
+    day7::PARTS,
     // day8::PARTS,
     // day9::PARTS,
     // day10::PARTS,
