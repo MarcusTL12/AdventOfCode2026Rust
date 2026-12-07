@@ -163,8 +163,8 @@ fn part2(input: String) -> TaskResult {
     assert_eq!(solver.check(), Sat);
     let model = solver.get_model().unwrap();
 
-    let x = model.eval(&xx, true).unwrap().approx_f64();
-    let y = model.eval(&xy, true).unwrap().approx_f64();
+    let x = model.eval(&xx, true).unwrap().approx(1);
+    let y = model.eval(&xy, true).unwrap().approx(1);
 
-    TaskResult::generic(format!("{x:.0},{y:.0}"))
+    TaskResult::generic(format!("{x},{y}"))
 }
