@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
-use z3::{Solver, ast::Int};
+use ndarray::Array2;
+use ndarray_linalg::SVDInplace;
 
 use crate::{
     Day, TaskResult,
@@ -100,71 +101,88 @@ fn part1(input: String) -> TaskResult {
 fn part2(input: String) -> TaskResult {
     let map: BTreeMap<_, _> = input.lines().map(Position::parse).collect();
 
-    let mut variables = BTreeMap::new();
+    let mut name_to_ind = BTreeMap::new();
 
-    let solver = Solver::new();
+    for (&name, expr) in &map {
+        let next_ind = name_to_ind.len();
+        name_to_ind.entry(name).or_insert(next_ind);
+
+        match expr {
+            Relative(other, _) => {
+                let next_ind = name_to_ind.len();
+                name_to_ind.entry(other).or_insert(next_ind);
+            }
+            Between([a, b]) => {
+                let next_ind = name_to_ind.len();
+                name_to_ind.entry(a).or_insert(next_ind);
+                let next_ind = name_to_ind.len();
+                name_to_ind.entry(b).or_insert(next_ind);
+            }
+            _ => {}
+        }
+    }
+
+    let n = name_to_ind.len();
+
+    let mut mat = Array2::<f64>::zeros([n, n]);
+
+    let mut rhs = Array2::<f64>::zeros([n, 2]);
 
     for (name, expr) in map {
-        let (name_x, name_y) = variables
-            .entry(name)
-            .or_insert((
-                Int::fresh_const(&format!("{}_x", name)),
-                Int::fresh_const(&format!("{}_y", name)),
-            ))
-            .clone();
+        let i = name_to_ind[name];
 
         match expr {
             Position::Coordinate([x, y]) => {
-                solver.assert(name_x.eq(x));
-                solver.assert(name_y.eq(y));
+                mat[[i, i]] = 1.0;
+
+                rhs[[i, 0]] = x as f64;
+                rhs[[i, 1]] = y as f64;
             }
             Position::Relative(other_name, [dx, dy]) => {
-                let (other_x, other_y) = variables
-                    .entry(other_name)
-                    .or_insert((
-                        Int::fresh_const(&format!("{}_x", other_name)),
-                        Int::fresh_const(&format!("{}_y", other_name)),
-                    ))
-                    .clone();
+                // x_i = x_j + dx => x_i - x_j = dx
 
-                solver.assert(name_x.eq(other_x + dx));
-                solver.assert(name_y.eq(other_y + dy));
+                let j = name_to_ind[other_name];
+
+                mat[[i, i]] = 1.0;
+                mat[[i, j]] = -1.0;
+                rhs[[i, 0]] = dx as f64;
+                rhs[[i, 1]] = dy as f64;
             }
             Position::Between([a, b]) => {
-                let (a_x, a_y) = variables
-                    .entry(a)
-                    .or_insert((
-                        Int::fresh_const(&format!("{}_x", a)),
-                        Int::fresh_const(&format!("{}_y", a)),
-                    ))
-                    .clone();
+                // x_i = x_j + (x_k - x_j) / 2
+                // 2 x_i = 2 x_j + x_k - x_j
+                // 2 x_i = x_j + x_k
+                // 2 x_i - x_j - x_k = 0
 
-                let (b_x, b_y) = variables
-                    .entry(b)
-                    .or_insert((
-                        Int::fresh_const(&format!("{}_x", b)),
-                        Int::fresh_const(&format!("{}_y", b)),
-                    ))
-                    .clone();
+                let j = name_to_ind[a];
+                let k = name_to_ind[b];
 
-                let x_times_2 = &a_x * 2 + (b_x - &a_x);
-                let y_times_2 = &a_y * 2 + (b_y - &a_y);
-
-                solver.assert((name_x * 2).eq(x_times_2));
-                solver.assert((name_y * 2).eq(y_times_2));
+                mat[[i, i]] = 2.0;
+                mat[[i, j]] = -1.0;
+                mat[[i, k]] = -1.0;
+                // rhs is already 0
             }
         }
     }
 
-    println!("{solver}");
+    let Ok((Some(u), sigma, Some(vt))) = mat.svd_inplace(true, true) else {
+        panic!()
+    };
 
-    let (xx, xy) = variables["SHOVEL"].clone();
+    let mut tmp = u.t().dot(&rhs);
 
-    dbg!(solver.check());
-    let model = solver.get_model().unwrap();
+    for (&s, r) in sigma.iter().zip(tmp.rows_mut()) {
+        let f = if s > 1.0e-8 { 1.0 / s } else { 0.0 };
+        for x in r {
+            *x *= f;
+        }
+    }
 
-    let x = model.eval(&xx, true).unwrap().as_u64().unwrap();
-    let y = model.eval(&xy, true).unwrap().as_u64().unwrap();
+    let xy = vt.t().dot(&tmp);
 
-    TaskResult::generic(format!("{x},{y}"))
+    // println!("{xy:10.1}");
+
+    let ans = xy.row(name_to_ind["X"]);
+
+    TaskResult::generic(format!("{:.0},{:.0}", ans[0], ans[1]))
 }

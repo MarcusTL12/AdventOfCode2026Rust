@@ -8,6 +8,7 @@ arrayvec = "0.7"
 # bitvec = "1"
 home = "0.5"
 ndarray = "0.17"
+ndarray-linalg = {version = "0.18", features = ["openblas-system"]}
 # rayon = "1"
-z3 = "0.25"
+# z3 = "0.25"
 priority-queue = "2"
