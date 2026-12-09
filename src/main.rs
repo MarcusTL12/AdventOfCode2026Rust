@@ -1,3 +1,5 @@
+#![feature(get_set_bit)]
+
 use std::{env, fmt::Display, fs::read_to_string, time::Instant};
 
 use home::home_dir;
@@ -28,7 +30,7 @@ mod day5;
 mod day6;
 mod day7;
 mod day8;
-// mod day9;
+mod day9;
 
 enum TaskResult {
     Signed(i64),
@@ -76,7 +78,7 @@ const DAYS: &[Day] = &[
     day6::PARTS,
     day7::PARTS,
     day8::PARTS,
-    // day9::PARTS,
+    day9::PARTS,
     // day10::PARTS,
     // day11::PARTS,
     // day12::PARTS,
