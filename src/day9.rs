@@ -193,18 +193,14 @@ fn solve(
     queue: &mut PriorityQueue<[usize; 2], (Reverse<u8>, u8)>,
 ) -> bool {
     let Some((pos, (_, options))) = queue.pop() else {
-        return true;
+        return grid.iter().all(|&x| x != b'.');
     };
 
     for k in (0..6).filter(|&k| options.bit(k)) {
         // Guess tile
         grid[pos] = TILES[k as usize];
 
-        // println!("{pos:?}, {options:06b}, {k}, {}", TILES[k as usize] as char);
-        // printgrid(grid.view(), Some(pos));
-
         if check_for_small_loop(grid.view(), pos) {
-            // println!("Small loop detected!");
             grid[pos] = b'.';
             continue;
         }
@@ -256,6 +252,8 @@ fn solve(
     }
 
     // All options led to non solvable states, so board is insolvable
+    // Put current position back in the queue.
+    queue.push(pos, (Reverse(options.count_ones() as u8), options));
     false
 }
 
@@ -276,8 +274,6 @@ fn _printgrid(grid: ArrayView2<u8>, highlight: Option<[usize; 2]>) {
 fn part2(mut input: String) -> TaskResult {
     let mut grid = input_to_grid_mut(unsafe { input.as_bytes_mut() });
 
-    // printgrid(grid.view(), None);
-
     let mut queue = PriorityQueue::new();
 
     for ((i, j), &c) in grid.indexed_iter() {
@@ -289,8 +285,6 @@ fn part2(mut input: String) -> TaskResult {
     }
 
     assert!(solve(grid.view_mut(), &mut queue));
-
-    // printgrid(grid.view(), None);
 
     Unsigned(compute_printing_cost(grid.view()))
 }
