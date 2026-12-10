@@ -1,4 +1,7 @@
+use std::cmp::Reverse;
+
 use ndarray::{ArrayView2, ArrayViewMut2};
+use priority_queue::PriorityQueue;
 
 use crate::{
     Day,
@@ -55,7 +58,9 @@ fn connected(dir: u8, tile: u8) -> [bool; 2] {
     }
 }
 
-fn do_pass(mut grid: ArrayViewMut2<u8>) -> bool {
+const DIRS: [[isize; 2]; 4] = [[-1, 0], [0, 1], [1, 0], [0, -1]];
+
+fn find_options(grid: ArrayView2<u8>, p: [usize; 2]) -> u8 {
     fn gridget(
         grid: ArrayView2<u8>,
         p: [usize; 2],
@@ -76,9 +81,27 @@ fn do_pass(mut grid: ArrayViewMut2<u8>) -> bool {
         }
     }
 
-    let (h, w) = grid.dim();
+    let mut allowed_connections: u8 = 0;
+    let mut forced_connections: u8 = 0;
 
-    const DIRS: [[isize; 2]; 4] = [[-1, 0], [0, 1], [1, 0], [0, -1]];
+    for (k, tile) in DIRS
+        .into_iter()
+        .enumerate()
+        .filter_map(|(k, d)| gridget(grid.view(), p, d).map(|c| (k, c)))
+    {
+        let [allowed, forced] = connected(k as u8, tile);
+        allowed_connections = allowed_connections.set_bit(k as u32, allowed);
+        forced_connections = forced_connections.set_bit(k as u32, forced);
+    }
+
+    let possible_allowed = narrow_allowed(allowed_connections);
+    let possible_forced = narrow_forced(forced_connections);
+    // [possible_forced, possible_allowed]
+    possible_allowed & possible_forced
+}
+
+fn do_pass(mut grid: ArrayViewMut2<u8>) -> bool {
+    let (h, w) = grid.dim();
 
     let mut did_something = false;
 
@@ -88,24 +111,8 @@ fn do_pass(mut grid: ArrayViewMut2<u8>) -> bool {
                 continue;
             }
 
-            let mut allowed_connections: u8 = 0;
-            let mut forced_connections: u8 = 0;
-
-            for (k, tile) in
-                DIRS.into_iter().enumerate().filter_map(|(k, d)| {
-                    gridget(grid.view(), [i, j], d).map(|c| (k, c))
-                })
-            {
-                let [allowed, forced] = connected(k as u8, tile);
-                allowed_connections =
-                    allowed_connections.set_bit(k as u32, allowed);
-                forced_connections =
-                    forced_connections.set_bit(k as u32, forced);
-            }
-
-            let possible_allowed = narrow_allowed(allowed_connections);
-            let possible_forced = narrow_forced(forced_connections);
-            let possible = possible_forced & possible_allowed;
+            let possible = find_options(grid.view(), [i, j]);
+            // let possible = forced & allowed;
 
             if possible.count_ones() == 1 {
                 did_something = true;
@@ -149,6 +156,101 @@ fn part1(mut input: String) -> TaskResult {
     Unsigned(compute_printing_cost(grid.view()))
 }
 
-fn part2(input: String) -> TaskResult {
-    todo!("{input}")
+fn solve(
+    mut grid: ArrayViewMut2<u8>,
+    queue: &mut PriorityQueue<[usize; 2], (Reverse<u8>, u8)>,
+) -> bool {
+    let Some((pos, (_, options))) = queue.pop() else {
+        return true;
+    };
+
+    for k in (0..6).filter(|&k| options.bit(k)) {
+        // Guess tile
+        grid[pos] = TILES[k as usize];
+
+        println!("{pos:?}, {options:06b}, {k}, {}", TILES[k as usize] as char);
+        printgrid(grid.view(), Some(pos));
+
+        let mut old_options = [None; 4];
+        // Update priorities of neighbours
+        for (id, d) in DIRS.iter().enumerate() {
+            let Some(i) = pos[0].checked_add_signed(d[0]) else {
+                continue;
+            };
+            let Some(j) = pos[1].checked_add_signed(d[1]) else {
+                continue;
+            };
+            let Some(b'.') = grid.get([i, j]) else {
+                continue;
+            };
+
+            let new_options = find_options(grid.view(), [i, j]);
+
+            // Save old options to be able to reverse step if fail
+            old_options[id] = queue.change_priority(
+                &[i, j],
+                (Reverse(new_options.count_ones() as u8), new_options),
+            );
+        }
+
+        if solve(grid.view_mut(), queue) {
+            // Guess led to solvable state, propagete up
+            return true;
+        } else {
+            // Guess did not lead to solvable state, undo and try next option
+            grid[pos] = b'.';
+            for (id, d) in DIRS.iter().enumerate() {
+                let Some(i) = pos[0].checked_add_signed(d[0]) else {
+                    continue;
+                };
+                let Some(j) = pos[1].checked_add_signed(d[1]) else {
+                    continue;
+                };
+                let Some(b'.') = grid.get([i, j]) else {
+                    continue;
+                };
+
+                queue.change_priority(&[i, j], old_options[id].unwrap());
+            }
+        }
+    }
+
+    // All options led to non solvable states, so board is insolvable
+    false
+}
+
+fn printgrid(grid: ArrayView2<u8>, highlight: Option<[usize; 2]>) {
+    for (i, r) in grid.rows().into_iter().enumerate() {
+        for (j, &x) in r.iter().enumerate() {
+            if Some([i, j]) == highlight {
+                print!("\x1b[31m{}\x1b[0m", x as char);
+            } else {
+                print!("{}", x as char);
+            }
+        }
+        println!();
+    }
+    println!();
+}
+
+fn part2(mut input: String) -> TaskResult {
+    let mut grid = input_to_grid_mut(unsafe { input.as_bytes_mut() });
+
+    printgrid(grid.view(), None);
+
+    let mut queue = PriorityQueue::new();
+
+    for ((i, j), &c) in grid.indexed_iter() {
+        if c == b'.' {
+            let options = find_options(grid.view(), [i, j]);
+
+            queue.push([i, j], (Reverse(options.count_ones() as u8), options));
+        }
+    }
+
+    assert!(solve(grid.view_mut(), &mut queue));
+
+    printgrid(grid.view(), None);
+
+    Unsigned(compute_printing_cost(grid.view()))
 }
