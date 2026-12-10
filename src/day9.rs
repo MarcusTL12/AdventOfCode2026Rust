@@ -60,27 +60,23 @@ fn connected(dir: u8, tile: u8) -> [bool; 2] {
 
 const DIRS: [[isize; 2]; 4] = [[-1, 0], [0, 1], [1, 0], [0, -1]];
 
-fn find_options(grid: ArrayView2<u8>, p: [usize; 2]) -> u8 {
-    fn gridget(
-        grid: ArrayView2<u8>,
-        p: [usize; 2],
-        d: [isize; 2],
-    ) -> Option<u8> {
-        match grid.get([
-            p[0].checked_add_signed(d[0])?,
-            p[1].checked_add_signed(d[1])?,
-        ])? {
-            b'|' => Some(0),
-            b'-' => Some(1),
-            b'F' => Some(2),
-            b'7' => Some(3),
-            b'L' => Some(4),
-            b'J' => Some(5),
-            b'.' => Some(6),
-            _ => None,
-        }
+fn gridget(grid: ArrayView2<u8>, p: [usize; 2], d: [isize; 2]) -> Option<u8> {
+    match grid.get([
+        p[0].checked_add_signed(d[0])?,
+        p[1].checked_add_signed(d[1])?,
+    ])? {
+        b'|' => Some(0),
+        b'-' => Some(1),
+        b'F' => Some(2),
+        b'7' => Some(3),
+        b'L' => Some(4),
+        b'J' => Some(5),
+        b'.' => Some(6),
+        _ => None,
     }
+}
 
+fn find_options(grid: ArrayView2<u8>, p: [usize; 2]) -> u8 {
     let mut allowed_connections: u8 = 0;
     let mut forced_connections: u8 = 0;
 
@@ -156,6 +152,42 @@ fn part1(mut input: String) -> TaskResult {
     Unsigned(compute_printing_cost(grid.view()))
 }
 
+fn check_for_small_loop(grid: ArrayView2<u8>, start: [usize; 2]) -> bool {
+    let mut pos = start;
+
+    let mut prevdir = 4;
+
+    loop {
+        let Some(tile) = gridget(grid.view(), pos, [0; 2]) else {
+            break false;
+        };
+
+        let connections = FORCED_CONNECTIONS[tile as usize];
+
+        // invert connection
+        let connections = (connections >> 2) | ((connections & 0b11) << 2);
+
+        let dir_i = (0..4)
+            .find(|&i| connections.bit(i) && (i + 2) % 4 != prevdir)
+            .unwrap();
+
+        prevdir = dir_i;
+
+        let dir = DIRS[dir_i as usize];
+
+        let Some(0..=5) = gridget(grid.view(), pos, dir) else {
+            break false;
+        };
+
+        pos[0] = pos[0].wrapping_add_signed(dir[0]);
+        pos[1] = pos[1].wrapping_add_signed(dir[1]);
+
+        if pos == start {
+            break grid.iter().any(|&x| x == b'.');
+        }
+    }
+}
+
 fn solve(
     mut grid: ArrayViewMut2<u8>,
     queue: &mut PriorityQueue<[usize; 2], (Reverse<u8>, u8)>,
@@ -168,8 +200,14 @@ fn solve(
         // Guess tile
         grid[pos] = TILES[k as usize];
 
-        println!("{pos:?}, {options:06b}, {k}, {}", TILES[k as usize] as char);
-        printgrid(grid.view(), Some(pos));
+        // println!("{pos:?}, {options:06b}, {k}, {}", TILES[k as usize] as char);
+        // printgrid(grid.view(), Some(pos));
+
+        if check_for_small_loop(grid.view(), pos) {
+            // println!("Small loop detected!");
+            grid[pos] = b'.';
+            continue;
+        }
 
         let mut old_options = [None; 4];
         // Update priorities of neighbours
@@ -210,7 +248,9 @@ fn solve(
                     continue;
                 };
 
-                queue.change_priority(&[i, j], old_options[id].unwrap());
+                if let Some(old) = old_options[id] {
+                    queue.push([i, j], old);
+                }
             }
         }
     }
@@ -219,7 +259,7 @@ fn solve(
     false
 }
 
-fn printgrid(grid: ArrayView2<u8>, highlight: Option<[usize; 2]>) {
+fn _printgrid(grid: ArrayView2<u8>, highlight: Option<[usize; 2]>) {
     for (i, r) in grid.rows().into_iter().enumerate() {
         for (j, &x) in r.iter().enumerate() {
             if Some([i, j]) == highlight {
@@ -236,7 +276,7 @@ fn printgrid(grid: ArrayView2<u8>, highlight: Option<[usize; 2]>) {
 fn part2(mut input: String) -> TaskResult {
     let mut grid = input_to_grid_mut(unsafe { input.as_bytes_mut() });
 
-    printgrid(grid.view(), None);
+    // printgrid(grid.view(), None);
 
     let mut queue = PriorityQueue::new();
 
@@ -250,7 +290,7 @@ fn part2(mut input: String) -> TaskResult {
 
     assert!(solve(grid.view_mut(), &mut queue));
 
-    printgrid(grid.view(), None);
+    // printgrid(grid.view(), None);
 
     Unsigned(compute_printing_cost(grid.view()))
 }
