@@ -1,12 +1,9 @@
 use std::collections::{BTreeSet, VecDeque};
 
+use arrayvec::ArrayVec;
 use ndarray::ArrayView2;
 
-use crate::{
-    Day,
-    TaskResult::{self, Unsigned},
-    util::input_to_grid,
-};
+use crate::{Day, TaskResult, util::input_to_grid};
 
 pub const PARTS: Day = [part1, part2];
 
@@ -49,18 +46,93 @@ fn solve_grid(grid: ArrayView2<u8>, start: [usize; 2]) -> u64 {
 }
 
 fn part1(input: String) -> TaskResult {
-    let ans = parse_input(&input)
+    parse_input(&input)
         .map(|grid| {
             grid.indexed_iter()
                 .filter_map(|((y, x), &c)| (c == b'@').then_some([y, x]))
                 .map(|pos| solve_grid(grid, pos))
                 .sum::<u64>()
         })
-        .product();
+        .product::<u64>()
+        .into()
+}
 
-    Unsigned(ans)
+fn broadcast_move(
+    grid: ArrayView2<u8>,
+    pos: &mut [[usize; 2]],
+    [dy, dx]: [isize; 2],
+) -> bool {
+    let mut finished = true;
+
+    for [y, x] in pos {
+        let y2 = y.wrapping_add_signed(dy);
+        let x2 = x.wrapping_add_signed(dx);
+
+        match grid.get([y2, x2]) {
+            Some(b'S') => {
+                *y = y2;
+                *x = x2;
+            }
+            Some(b'.' | b'@') => {
+                *y = y2;
+                *x = x2;
+                finished = false;
+            }
+            _ => finished &= grid[[*y, *x]] == b'S',
+        }
+    }
+
+    finished
+}
+
+fn _print_grid(grid: ArrayView2<u8>, pos: &[[usize; 2]]) {
+    for (y, r) in grid.rows().into_iter().enumerate() {
+        for (x, &c) in r.iter().enumerate() {
+            if pos.contains(&[y, x]) {
+                print!("@");
+            } else {
+                print!("{}", if c == b'@' { b'_' } else { c } as char);
+            }
+        }
+        println!();
+    }
+    println!();
+}
+
+fn solve_grid_broadcast(grid: ArrayView2<u8>) -> u64 {
+    let initial_position: ArrayVec<_, 16> = grid
+        .indexed_iter()
+        .filter_map(|((y, x), &c)| (c == b'@').then_some([y, x]))
+        .collect();
+
+    let mut queue = VecDeque::new();
+    queue.push_back((initial_position.clone(), 0));
+
+    let mut seen = BTreeSet::new();
+    seen.insert(initial_position.clone());
+
+    while let Some((pos, n)) = queue.pop_front() {
+        for dir in DIRS {
+            let mut new_pos = pos.clone();
+            if broadcast_move(grid, &mut new_pos, dir) {
+                return n + 1;
+            }
+
+            if seen.contains(&new_pos) {
+                continue;
+            }
+
+            seen.insert(new_pos.clone());
+            queue.push_back((new_pos, n + 1));
+        }
+    }
+
+    panic!()
 }
 
 fn part2(input: String) -> TaskResult {
-    todo!("{input}")
+    parse_input(&input)
+        .map(solve_grid_broadcast)
+        .product::<u64>()
+        .into()
 }
