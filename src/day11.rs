@@ -1,6 +1,7 @@
-use std::time::{Duration, Instant};
-
-use z3::{Solver, ast::Int};
+use std::{
+    collections::{BTreeSet, HashSet},
+    mem,
+};
 
 use crate::{
     Day,
@@ -66,10 +67,10 @@ impl Expression {
         }
     }
 
-    fn eval_z3(self, acc: Int) -> Int {
+    fn eval_range(self, acc: [i64; 2]) -> [i64; 2] {
         match self {
-            Self::Add(x) => acc + x,
-            Self::Sub(x) => x - acc,
+            Self::Add(x) => acc.map(|y| y + x),
+            Self::Sub(x) => [x - acc[1], x - acc[0]],
         }
     }
 }
@@ -83,11 +84,19 @@ impl Conditional {
         }
     }
 
-    fn eval_z3(self, acc: Int, new_acc: Int) -> Int {
+    fn eval_range(self, acc: [i64; 2]) -> [Option<[i64; 2]>; 2] {
         match self {
-            Self::Unconditional => new_acc,
-            Self::Greater(x) => acc.gt(x).ite(&new_acc, &acc),
-            Self::Less(x) => acc.lt(x).ite(&new_acc, &acc),
+            Self::Unconditional => [Some(acc), None],
+            Self::Greater(x) => {
+                if acc[0] > x {
+                    [Some(acc), None]
+                } else if acc[1] <= x {
+                    [None, Some(acc)]
+                } else {
+                    [Some([acc[0], x]), Some([x + 1, acc[1]])]
+                }
+            }
+            _ => todo!(),
         }
     }
 }
@@ -96,8 +105,24 @@ fn eval_line((ex, cn): (Expression, Conditional), acc: i64) -> i64 {
     if cn.eval(acc) { ex.eval(acc) } else { acc }
 }
 
-fn eval_line_z3((ex, cn): (Expression, Conditional), acc: Int) -> Int {
-    cn.eval_z3(acc.clone(), ex.eval_z3(acc))
+fn reverse_line(
+    (ex, cn): (Expression, Conditional),
+    out: i64,
+) -> [Option<i64>; 2] {
+    let acc_true = match ex {
+        Expression::Add(x) => out - x, // out = acc + x => acc = out - x
+        Expression::Sub(x) => x - out, // out = x - acc => acc = x - out
+    };
+
+    let acc_false = out;
+
+    let true_plausible = cn.eval(acc_true);
+    let false_plausible = !cn.eval(acc_false);
+
+    [
+        true_plausible.then_some(acc_true),
+        false_plausible.then_some(acc_false),
+    ]
 }
 
 fn part1(input: String) -> TaskResult {
@@ -109,28 +134,23 @@ fn part1(input: String) -> TaskResult {
 }
 
 fn part2(input: String) -> TaskResult {
-    let x = Int::fresh_const("x");
+    let mut collection1 = HashSet::new();
+    let mut collection2 = HashSet::new();
 
-    let out = input
-        .lines()
-        .fold(x.clone(), |acc, l| eval_line_z3(parse_line(l), acc));
+    collection1.insert(2026);
 
-    let solver = Solver::new();
-    solver.assert(out.eq(2026));
+    for (i, line) in input.lines().map(parse_line).rev().enumerate() {
+        println!("{i}: {}", collection1.len());
+        collection2.clear();
+        collection2.extend(
+            collection1
+                .iter()
+                .cloned()
+                .flat_map(|out| reverse_line(line, out).into_iter().flatten()),
+        );
 
-    let mut ans = 0;
-
-    let mut t = Instant::now();
-    let printerval = Duration::from_secs(2);
-
-    for _ in solver.solutions(x, true) {
-        ans += 1;
-        if t.elapsed() >= printerval {
-            println!("{ans}");
-            t += printerval;
-        }
-        // println!("{x}");
+        mem::swap(&mut collection1, &mut collection2);
     }
 
-    Unsigned(ans)
+    Unsigned(collection1.len() as u64)
 }
