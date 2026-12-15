@@ -1,6 +1,10 @@
+use std::time::{Duration, Instant};
+
+use z3::{Solver, ast::Int};
+
 use crate::{
     Day,
-    TaskResult::{self, Signed},
+    TaskResult::{self, Signed, Unsigned},
 };
 
 pub const PARTS: Day = [part1, part2];
@@ -61,6 +65,13 @@ impl Expression {
             Self::Sub(x) => x - acc,
         }
     }
+
+    fn eval_z3(self, acc: Int) -> Int {
+        match self {
+            Self::Add(x) => acc + x,
+            Self::Sub(x) => x - acc,
+        }
+    }
 }
 
 impl Conditional {
@@ -71,22 +82,55 @@ impl Conditional {
             Self::Less(x) => acc < x,
         }
     }
+
+    fn eval_z3(self, acc: Int, new_acc: Int) -> Int {
+        match self {
+            Self::Unconditional => new_acc,
+            Self::Greater(x) => acc.gt(x).ite(&new_acc, &acc),
+            Self::Less(x) => acc.lt(x).ite(&new_acc, &acc),
+        }
+    }
 }
 
 fn eval_line((ex, cn): (Expression, Conditional), acc: i64) -> i64 {
     if cn.eval(acc) { ex.eval(acc) } else { acc }
 }
 
+fn eval_line_z3((ex, cn): (Expression, Conditional), acc: Int) -> Int {
+    cn.eval_z3(acc.clone(), ex.eval_z3(acc))
+}
+
 fn part1(input: String) -> TaskResult {
-    let mut acc = 2026;
+    let ans = input
+        .lines()
+        .fold(2026, |acc, l| eval_line(parse_line(l), acc));
 
-    for l in input.lines() {
-        acc = eval_line(parse_line(l), acc);
-    }
-
-    Signed(acc)
+    Signed(ans)
 }
 
 fn part2(input: String) -> TaskResult {
-    todo!("{input}")
+    let x = Int::fresh_const("x");
+
+    let out = input
+        .lines()
+        .fold(x.clone(), |acc, l| eval_line_z3(parse_line(l), acc));
+
+    let solver = Solver::new();
+    solver.assert(out.eq(2026));
+
+    let mut ans = 0;
+
+    let mut t = Instant::now();
+    let printerval = Duration::from_secs(2);
+
+    for _ in solver.solutions(x, true) {
+        ans += 1;
+        if t.elapsed() >= printerval {
+            println!("{ans}");
+            t += printerval;
+        }
+        // println!("{x}");
+    }
+
+    Unsigned(ans)
 }
