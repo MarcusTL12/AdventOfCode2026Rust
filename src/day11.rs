@@ -1,7 +1,6 @@
-use std::{
-    collections::{BTreeSet, HashSet},
-    mem,
-};
+use std::mem;
+
+use range_arithmetic::map::RangeMap;
 
 use crate::{
     Day,
@@ -69,8 +68,10 @@ impl Expression {
 
     fn eval_range(self, acc: [i64; 2]) -> [i64; 2] {
         match self {
-            Self::Add(x) => acc.map(|y| y + x),
-            Self::Sub(x) => [x - acc[1], x - acc[0]],
+            Self::Add(x) => acc.map(|y| y.saturating_add(x)),
+            Self::Sub(x) => {
+                [x.saturating_sub(acc[1]), x.saturating_sub(acc[0])]
+            }
         }
     }
 }
@@ -93,10 +94,18 @@ impl Conditional {
                 } else if acc[1] <= x {
                     [None, Some(acc)]
                 } else {
-                    [Some([acc[0], x]), Some([x + 1, acc[1]])]
+                    [Some([x + 1, acc[1]]), Some([acc[0], x])]
                 }
             }
-            _ => todo!(),
+            Self::Less(x) => {
+                if acc[1] < x {
+                    [Some(acc), None]
+                } else if acc[0] >= x {
+                    [None, Some(acc)]
+                } else {
+                    [Some([acc[0], x - 1]), Some([x, acc[1]])]
+                }
+            }
         }
     }
 }
@@ -105,24 +114,12 @@ fn eval_line((ex, cn): (Expression, Conditional), acc: i64) -> i64 {
     if cn.eval(acc) { ex.eval(acc) } else { acc }
 }
 
-fn reverse_line(
+fn eval_line_range(
     (ex, cn): (Expression, Conditional),
-    out: i64,
-) -> [Option<i64>; 2] {
-    let acc_true = match ex {
-        Expression::Add(x) => out - x, // out = acc + x => acc = out - x
-        Expression::Sub(x) => x - out, // out = x - acc => acc = x - out
-    };
-
-    let acc_false = out;
-
-    let true_plausible = cn.eval(acc_true);
-    let false_plausible = !cn.eval(acc_false);
-
-    [
-        true_plausible.then_some(acc_true),
-        false_plausible.then_some(acc_false),
-    ]
+    acc: [i64; 2],
+) -> [Option<[i64; 2]>; 2] {
+    let [acc_true, acc_false] = cn.eval_range(acc);
+    [acc_true.map(|r| ex.eval_range(r)), acc_false]
 }
 
 fn part1(input: String) -> TaskResult {
@@ -134,23 +131,26 @@ fn part1(input: String) -> TaskResult {
 }
 
 fn part2(input: String) -> TaskResult {
-    let mut collection1 = HashSet::new();
-    let mut collection2 = HashSet::new();
+    let mut collection1 = RangeMap::new();
+    let mut collection2 = RangeMap::new();
 
-    collection1.insert(2026);
+    collection1.ranges[0].1 = 1;
 
-    for (i, line) in input.lines().map(parse_line).rev().enumerate() {
-        println!("{i}: {}", collection1.len());
+    for line in input.lines().map(parse_line) {
         collection2.clear();
-        collection2.extend(
-            collection1
-                .iter()
-                .cloned()
-                .flat_map(|out| reverse_line(line, out).into_iter().flatten()),
-        );
+
+        for &(r, v) in &collection1.ranges {
+            let r_out = eval_line_range(line, r);
+
+            for r in r_out.into_iter().flatten() {
+                collection2.add_range(r, v);
+            }
+        }
+
+        collection2.simplify();
 
         mem::swap(&mut collection1, &mut collection2);
     }
 
-    Unsigned(collection1.len() as u64)
+    Unsigned(collection1[2026] as u64)
 }

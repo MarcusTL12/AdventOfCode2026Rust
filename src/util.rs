@@ -1,4 +1,4 @@
-use ndarray::{s, ArrayView2, ArrayViewMut2};
+use ndarray::{ArrayView2, ArrayViewMut2, s};
 
 pub fn input_to_grid(input: &[u8]) -> ArrayView2<'_, u8> {
     let w = input
