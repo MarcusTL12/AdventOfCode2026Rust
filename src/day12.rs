@@ -1,9 +1,10 @@
 use std::{
+    cmp::Reverse,
     collections::{BTreeMap, BTreeSet, VecDeque},
-    num::NonZeroU64,
 };
 
-use ndarray::{Array2, ArrayView2};
+use ndarray::ArrayView2;
+use priority_queue::PriorityQueue;
 
 use crate::{Day, TaskResult, util::input_to_grid};
 
@@ -26,17 +27,19 @@ fn parse_input(
 
 const DIRS: [[isize; 2]; 4] = [[-1, 0], [0, 1], [1, 0], [0, -1]];
 
-fn solve_mundane(grid: ArrayView2<u8>) -> Array2<Option<NonZeroU64>> {
+type DistMat = BTreeMap<usize, BTreeMap<usize, u64>>;
+
+fn solve_mundane(grid: ArrayView2<u8>) -> DistMat {
     let (w, _) = grid.dim();
 
     let leaves = [[w / 2, 0], [0, w / 2], [w / 2, w - 1], [w - 1, w / 2]];
 
-    let mut distmat = Array2::default([4, 4]);
+    let mut distmat = DistMat::new();
 
     let mut queue = VecDeque::new();
     let mut seen = BTreeSet::new();
 
-    for start in 0..4 {
+    for start in 0..3 {
         queue.clear();
         seen.clear();
 
@@ -54,12 +57,13 @@ fn solve_mundane(grid: ArrayView2<u8>) -> Array2<Option<NonZeroU64>> {
                 if let Some(b'.') = grid.get([y, x])
                     && !seen.contains(&[y, x])
                 {
-                    if let Some(i) = leaves
-                        .iter()
-                        .enumerate()
-                        .find_map(|(i, &leaf)| (leaf == [y, x]).then_some(i))
+                    if let Some(i) =
+                        leaves.iter().enumerate().skip(start + 1).find_map(
+                            |(i, &leaf)| (leaf == [y, x]).then_some(i),
+                        )
                     {
-                        distmat[[start, i]] = NonZeroU64::try_from(n + 1).ok();
+                        distmat.entry(start).or_default().insert(i, n + 1);
+                        distmat.entry(i).or_default().insert(start, n + 1);
                     }
                     queue.push_back(([y, x], n + 1));
                     seen.insert([y, x]);
@@ -71,6 +75,133 @@ fn solve_mundane(grid: ArrayView2<u8>) -> Array2<Option<NonZeroU64>> {
     distmat
 }
 
+fn promote_distmat(
+    n: usize, // height of layer below
+    room_rec: ArrayView2<u8>,
+    prev_distmats: &BTreeMap<u8, DistMat>,
+) -> DistMat {
+    let (k, _) = room_rec.dim();
+
+    let new_n = n * k;
+
+    let mut queue = PriorityQueue::new();
+    let mut seen = BTreeSet::new();
+
+    let targets: BTreeMap<_, _> = (1..(4 * new_n))
+        .map(|i| {
+            let side = i / new_n;
+            let ind_in_side = i % new_n;
+
+            let sub_room = ind_in_side / n;
+            let ind_along_sub_room = ind_in_side % n;
+            let ind_in_sub_room = ind_along_sub_room + n * side;
+
+            let sub_room_ind = match side {
+                0 => [sub_room, 0],
+                1 => [0, sub_room],
+                2 => [sub_room, k - 1],
+                3 => [k - 1, sub_room],
+                _ => unreachable!(),
+            };
+
+            let target_pos = (sub_room_ind, ind_in_sub_room);
+
+            (target_pos, i)
+        })
+        .collect();
+
+    let mut distmat = DistMat::new();
+
+    for start in 0..(4 * new_n - 1) {
+        queue.clear();
+        seen.clear();
+
+        let side = start / new_n;
+        let ind_in_side = start % new_n;
+
+        let sub_room = ind_in_side / n;
+        let ind_along_sub_room = ind_in_side % n;
+        let ind_in_sub_room = ind_along_sub_room + n * side;
+
+        let sub_room_ind = match side {
+            0 => [sub_room, 0],
+            1 => [0, sub_room],
+            2 => [sub_room, k - 1],
+            3 => [k - 1, sub_room],
+            _ => unreachable!(),
+        };
+
+        let start_pos = (sub_room_ind, ind_in_sub_room);
+
+        // println!("start_pos: {start_pos:?}");
+
+        queue.push(start_pos, Reverse(0u64));
+
+        while let Some((pos, Reverse(l))) = queue.pop() {
+            // println!("pos: {pos:?}");
+
+            seen.insert(pos);
+            if let Some(&target) = targets.get(&pos)
+                && target > start
+            {
+                distmat.entry(start).or_default().insert(target, l);
+                distmat.entry(target).or_default().insert(start, l);
+            }
+
+            if let Some(row) = prev_distmats[&room_rec[pos.0]].get(&pos.1) {
+                for (&other_ind, &dist) in row {
+                    let new_pos = (pos.0, other_ind);
+                    if !seen.contains(&new_pos)
+                        && room_rec.get(new_pos.0).is_some()
+                    {
+                        // println!("Type 1 pos: {new_pos:?}");
+                        queue.push_increase(new_pos, Reverse(l + dist));
+                    }
+                }
+            }
+
+            let other_side = match pos.1 {
+                0 => 2,
+                1 => 3,
+                2 => 0,
+                3 => 1,
+                _ => unreachable!(),
+            };
+
+            let new_pos = (
+                match pos.1 {
+                    0 => [pos.0[0], pos.0[1].wrapping_sub(1)],
+                    1 => [pos.0[0].wrapping_sub(1), pos.0[1]],
+                    2 => [pos.0[0], pos.0[1] + 1],
+                    3 => [pos.0[0] + 1, pos.0[1]],
+                    _ => unreachable!(),
+                },
+                ind_along_sub_room + n * other_side,
+            );
+
+            if !seen.contains(&new_pos) && room_rec.get(new_pos.0).is_some() {
+                // println!("Type 2 pos: {new_pos:?}");
+                queue.push_increase(new_pos, Reverse(l + 1));
+            }
+        }
+    }
+
+    distmat
+}
+
+fn promote_distmats(
+    n: usize, // height of layer below
+    rooms_rec: &BTreeMap<u8, ArrayView2<u8>>,
+    prev_distmats: &BTreeMap<u8, DistMat>,
+) -> BTreeMap<u8, DistMat> {
+    rooms_rec
+        .iter()
+        .map(|(&name, room)| {
+            (name, promote_distmat(n, room.view(), prev_distmats))
+        })
+        .collect()
+}
+
 fn part1(input: String) -> TaskResult {
     let mut rooms_rec = BTreeMap::new();
     let mut distmats = BTreeMap::new();
@@ -79,6 +210,25 @@ fn part1(input: String) -> TaskResult {
         rooms_rec.insert(name, rec);
         distmats.insert(name, solve_mundane(mun));
     }
+
+    for (&name, dm) in &distmats {
+        println!("'{}' => {dm:?}", name as char);
+    }
+    println!();
+
+    let new_distmats = promote_distmats(1, &rooms_rec, &distmats);
+    for (&name, dm) in &new_distmats {
+        println!("'{}' => {dm:?}", name as char);
+    }
+    println!();
+
+    // let new_distmats = promote_distmats(5, &rooms_rec, &new_distmats);
+    // for (&name, dm) in &new_distmats {
+    //     println!("'{}' => {dm:?}", name as char);
+    // }
+
+    let new_distmat = promote_distmat(5, rooms_rec[&b'T'], &new_distmats);
+    println!("{new_distmat:?}");
 
     todo!()
 }
