@@ -6,7 +6,11 @@ use std::{
 use ndarray::ArrayView2;
 use priority_queue::PriorityQueue;
 
-use crate::{Day, TaskResult, util::input_to_grid};
+use crate::{
+    Day,
+    TaskResult::{self, Unsigned},
+    util::input_to_grid,
+};
 
 pub const PARTS: Day = [part1, part2];
 
@@ -110,6 +114,8 @@ fn promote_distmat(
         })
         .collect();
 
+    // println!("targets: {targets:?}");
+
     let mut distmat = DistMat::new();
 
     for start in 0..(4 * new_n - 1) {
@@ -133,6 +139,7 @@ fn promote_distmat(
 
         let start_pos = (sub_room_ind, ind_in_sub_room);
 
+        // println!("\n{start}");
         // println!("start_pos: {start_pos:?}");
 
         queue.push(start_pos, Reverse(0u64));
@@ -160,7 +167,9 @@ fn promote_distmat(
                 }
             }
 
-            let other_side = match pos.1 {
+            let side = pos.1 / n;
+
+            let other_side = match side {
                 0 => 2,
                 1 => 3,
                 2 => 0,
@@ -169,14 +178,14 @@ fn promote_distmat(
             };
 
             let new_pos = (
-                match pos.1 {
+                match side {
                     0 => [pos.0[0], pos.0[1].wrapping_sub(1)],
                     1 => [pos.0[0].wrapping_sub(1), pos.0[1]],
                     2 => [pos.0[0], pos.0[1] + 1],
                     3 => [pos.0[0] + 1, pos.0[1]],
                     _ => unreachable!(),
                 },
-                ind_along_sub_room + n * other_side,
+                (pos.1 - n * side) + n * other_side,
             );
 
             if !seen.contains(&new_pos) && room_rec.get(new_pos.0).is_some() {
@@ -211,26 +220,34 @@ fn part1(input: String) -> TaskResult {
         distmats.insert(name, solve_mundane(mun));
     }
 
-    for (&name, dm) in &distmats {
-        println!("'{}' => {dm:?}", name as char);
+    let k = rooms_rec.first_key_value().unwrap().1.dim().0;
+
+    for i in 0..=7 {
+        distmats = promote_distmats(k.pow(i), &rooms_rec, &distmats);
+
+        dbg!(i);
+        for (&name, dm) in &distmats {
+            println!("'{}' => {dm:?}", name as char);
+        }
+        println!();
     }
-    println!();
 
-    let new_distmats = promote_distmats(1, &rooms_rec, &distmats);
-    for (&name, dm) in &new_distmats {
-        println!("'{}' => {dm:?}", name as char);
-    }
-    println!();
+    let final_distmat = promote_distmat(k.pow(8), rooms_rec[&b'T'], &distmats);
 
-    // let new_distmats = promote_distmats(5, &rooms_rec, &new_distmats);
-    // for (&name, dm) in &new_distmats {
-    //     println!("'{}' => {dm:?}", name as char);
-    // }
+    let n = k.pow(9);
 
-    let new_distmat = promote_distmat(5, rooms_rec[&b'T'], &new_distmats);
-    println!("{new_distmat:?}");
+    let left_edge = 0..n;
+    let right_edge = (2 * n)..(3 * n);
 
-    todo!()
+    let &ans = final_distmat
+        .iter()
+        .take_while(|(k, _)| left_edge.contains(k))
+        .flat_map(|(_, v)| v.iter().filter(|(k, _)| right_edge.contains(k)))
+        .map(|(_, l)| l)
+        .min()
+        .unwrap();
+
+    Unsigned(ans)
 }
 
 fn part2(input: String) -> TaskResult {
