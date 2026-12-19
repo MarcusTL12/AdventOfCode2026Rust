@@ -8,7 +8,7 @@ arrayvec = "0.7"
 # bitvec = "1"
 home = "0.5"
 ndarray = "0.17"
-# rayon = "1"
+rayon = "1"
 z3 = "0.25"
 priority-queue = "2"
 range-arithmetic = { git = "https://github.com/MarcusTL12/range-arithmetic-rs" }

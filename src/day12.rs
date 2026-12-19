@@ -5,6 +5,7 @@ use std::{
 
 use ndarray::ArrayView2;
 use priority_queue::PriorityQueue;
+use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
 
 use crate::{
     Day,
@@ -79,6 +80,26 @@ fn solve_mundane(grid: ArrayView2<u8>) -> DistMat {
     distmat
 }
 
+fn pos_to_outer_ind(
+    n: usize,
+    k: usize,
+    ([y, x], i): ([usize; 2], usize),
+) -> Option<usize> {
+    let side = i / n;
+
+    if x == 0 && side == 0 {
+        Some(y * n + i)
+    } else if y == 0 && side == 1 {
+        Some(k * n + x * n + (i - n))
+    } else if x == k - 1 && side == 2 {
+        Some(2 * k * n + y * n + (i - 2 * n))
+    } else if y == k - 1 && side == 3 {
+        Some(3 * k * n + x * n + (i - 3 * n))
+    } else {
+        None
+    }
+}
+
 fn promote_distmat(
     n: usize, // height of layer below
     room_rec: ArrayView2<u8>,
@@ -91,28 +112,32 @@ fn promote_distmat(
     let mut queue = PriorityQueue::new();
     let mut seen = BTreeSet::new();
 
-    let targets: BTreeMap<_, _> = (1..(4 * new_n))
-        .map(|i| {
-            let side = i / new_n;
-            let ind_in_side = i % new_n;
+    // let targets: BTreeMap<_, _> = (1..(4 * new_n))
+    //     .map(|i| {
+    //         let side = i / new_n;
+    //         let ind_in_side = i % new_n;
 
-            let sub_room = ind_in_side / n;
-            let ind_along_sub_room = ind_in_side % n;
-            let ind_in_sub_room = ind_along_sub_room + n * side;
+    //         let sub_room = ind_in_side / n;
+    //         let ind_along_sub_room = ind_in_side % n;
+    //         let ind_in_sub_room = ind_along_sub_room + n * side;
 
-            let sub_room_ind = match side {
-                0 => [sub_room, 0],
-                1 => [0, sub_room],
-                2 => [sub_room, k - 1],
-                3 => [k - 1, sub_room],
-                _ => unreachable!(),
-            };
+    //         let sub_room_ind = match side {
+    //             0 => [sub_room, 0],
+    //             1 => [0, sub_room],
+    //             2 => [sub_room, k - 1],
+    //             3 => [k - 1, sub_room],
+    //             _ => unreachable!(),
+    //         };
 
-            let target_pos = (sub_room_ind, ind_in_sub_room);
+    //         let target_pos = (sub_room_ind, ind_in_sub_room);
 
-            (target_pos, i)
-        })
-        .collect();
+    //         (target_pos, i)
+    //     })
+    //     .collect();
+
+    // for (&pos, &i) in &targets {
+    //     assert_eq!(Some(i), pos_to_outer_ind(n, k, pos));
+    // }
 
     // println!("targets: {targets:?}");
 
@@ -148,7 +173,7 @@ fn promote_distmat(
             // println!("pos: {pos:?}");
 
             seen.insert(pos);
-            if let Some(&target) = targets.get(&pos)
+            if let Some(target) = pos_to_outer_ind(n, k, pos)
                 && target > start
             {
                 distmat.entry(start).or_default().insert(target, l);
@@ -204,7 +229,7 @@ fn promote_distmats(
     prev_distmats: &BTreeMap<u8, DistMat>,
 ) -> BTreeMap<u8, DistMat> {
     rooms_rec
-        .iter()
+        .par_iter()
         .map(|(&name, room)| {
             (name, promote_distmat(n, room.view(), prev_distmats))
         })
