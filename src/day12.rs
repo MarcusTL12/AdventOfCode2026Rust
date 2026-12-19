@@ -112,110 +112,82 @@ fn promote_distmat(
     let mut queue = PriorityQueue::new();
     let mut seen = BTreeSet::new();
 
-    // let targets: BTreeMap<_, _> = (1..(4 * new_n))
-    //     .map(|i| {
-    //         let side = i / new_n;
-    //         let ind_in_side = i % new_n;
-
-    //         let sub_room = ind_in_side / n;
-    //         let ind_along_sub_room = ind_in_side % n;
-    //         let ind_in_sub_room = ind_along_sub_room + n * side;
-
-    //         let sub_room_ind = match side {
-    //             0 => [sub_room, 0],
-    //             1 => [0, sub_room],
-    //             2 => [sub_room, k - 1],
-    //             3 => [k - 1, sub_room],
-    //             _ => unreachable!(),
-    //         };
-
-    //         let target_pos = (sub_room_ind, ind_in_sub_room);
-
-    //         (target_pos, i)
-    //     })
-    //     .collect();
-
-    // for (&pos, &i) in &targets {
-    //     assert_eq!(Some(i), pos_to_outer_ind(n, k, pos));
-    // }
-
-    // println!("targets: {targets:?}");
-
     let mut distmat = DistMat::new();
 
-    for start in 0..(4 * new_n - 1) {
-        queue.clear();
-        seen.clear();
+    let sides = [0..n, n..(2 * n), (2 * n)..(3 * n), (3 * n)..(4 * n)];
 
-        let side = start / new_n;
-        let ind_in_side = start % new_n;
-
-        let sub_room = ind_in_side / n;
-        let ind_along_sub_room = ind_in_side % n;
-        let ind_in_sub_room = ind_along_sub_room + n * side;
-
-        let sub_room_ind = match side {
-            0 => [sub_room, 0],
-            1 => [0, sub_room],
-            2 => [sub_room, k - 1],
-            3 => [k - 1, sub_room],
-            _ => unreachable!(),
-        };
-
-        let start_pos = (sub_room_ind, ind_in_sub_room);
-
-        // println!("\n{start}");
-        // println!("start_pos: {start_pos:?}");
-
-        queue.push(start_pos, Reverse(0u64));
-
-        while let Some((pos, Reverse(l))) = queue.pop() {
-            // println!("pos: {pos:?}");
-
-            seen.insert(pos);
-            if let Some(target) = pos_to_outer_ind(n, k, pos)
-                && target > start
+    for (side, side_range) in sides.iter().enumerate() {
+        for sub_room in 0..k {
+            let sub_room_ind = match side {
+                0 => [sub_room, 0],
+                1 => [0, sub_room],
+                2 => [sub_room, k - 1],
+                3 => [k - 1, sub_room],
+                _ => unreachable!(),
+            };
+            for &ind_in_sub_room in prev_distmats[&room_rec[sub_room_ind]]
+                .keys()
+                .filter(|i| side_range.contains(i))
             {
-                distmat.entry(start).or_default().insert(target, l);
-                distmat.entry(target).or_default().insert(start, l);
-            }
+                queue.clear();
+                seen.clear();
 
-            if let Some(row) = prev_distmats[&room_rec[pos.0]].get(&pos.1) {
-                for (&other_ind, &dist) in row {
-                    let new_pos = (pos.0, other_ind);
+                let ind_along_sub_room = ind_in_sub_room - side * n;
+                let start = side * new_n + sub_room * n + ind_along_sub_room;
+
+                let start_pos = (sub_room_ind, ind_in_sub_room);
+
+                queue.push(start_pos, Reverse(0u64));
+
+                while let Some((pos, Reverse(l))) = queue.pop() {
+                    seen.insert(pos);
+                    if let Some(target) = pos_to_outer_ind(n, k, pos)
+                        && target > start
+                    {
+                        distmat.entry(start).or_default().insert(target, l);
+                        distmat.entry(target).or_default().insert(start, l);
+                    }
+
+                    if let Some(row) =
+                        prev_distmats[&room_rec[pos.0]].get(&pos.1)
+                    {
+                        for (&other_ind, &dist) in row {
+                            let new_pos = (pos.0, other_ind);
+                            if !seen.contains(&new_pos)
+                                && room_rec.get(new_pos.0).is_some()
+                            {
+                                queue.push_increase(new_pos, Reverse(l + dist));
+                            }
+                        }
+                    }
+
+                    let side = pos.1 / n;
+
+                    let other_side = match side {
+                        0 => 2,
+                        1 => 3,
+                        2 => 0,
+                        3 => 1,
+                        _ => unreachable!(),
+                    };
+
+                    let new_pos = (
+                        match side {
+                            0 => [pos.0[0], pos.0[1].wrapping_sub(1)],
+                            1 => [pos.0[0].wrapping_sub(1), pos.0[1]],
+                            2 => [pos.0[0], pos.0[1] + 1],
+                            3 => [pos.0[0] + 1, pos.0[1]],
+                            _ => unreachable!(),
+                        },
+                        (pos.1 - n * side) + n * other_side,
+                    );
+
                     if !seen.contains(&new_pos)
                         && room_rec.get(new_pos.0).is_some()
                     {
-                        // println!("Type 1 pos: {new_pos:?}");
-                        queue.push_increase(new_pos, Reverse(l + dist));
+                        queue.push_increase(new_pos, Reverse(l + 1));
                     }
                 }
-            }
-
-            let side = pos.1 / n;
-
-            let other_side = match side {
-                0 => 2,
-                1 => 3,
-                2 => 0,
-                3 => 1,
-                _ => unreachable!(),
-            };
-
-            let new_pos = (
-                match side {
-                    0 => [pos.0[0], pos.0[1].wrapping_sub(1)],
-                    1 => [pos.0[0].wrapping_sub(1), pos.0[1]],
-                    2 => [pos.0[0], pos.0[1] + 1],
-                    3 => [pos.0[0] + 1, pos.0[1]],
-                    _ => unreachable!(),
-                },
-                (pos.1 - n * side) + n * other_side,
-            );
-
-            if !seen.contains(&new_pos) && room_rec.get(new_pos.0).is_some() {
-                // println!("Type 2 pos: {new_pos:?}");
-                queue.push_increase(new_pos, Reverse(l + 1));
             }
         }
     }
@@ -249,12 +221,6 @@ fn part1(input: String) -> TaskResult {
 
     for i in 0..=7 {
         distmats = promote_distmats(k.pow(i), &rooms_rec, &distmats);
-
-        dbg!(i);
-        for (&name, dm) in &distmats {
-            println!("'{}' => {dm:?}", name as char);
-        }
-        println!();
     }
 
     let final_distmat = promote_distmat(k.pow(8), rooms_rec[&b'T'], &distmats);
